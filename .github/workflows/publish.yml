@@ -8,8 +8,20 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    env:
+      LACE_AUTH_URL: https://preview.lace.cloud
+      LACE_ORGANIZATION: lace-automation
     steps:
-      - uses: actions/checkout@v7
-      - uses: lace-cloud/registry-publish@v1
+      - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.LACE_TOKEN }}
+          fetch-depth: 2
+      - name: Install Lace CLI
+        run: |
+          VERSION=$(curl -s https://releases.lace.cloud/latest.txt)
+          wget -q "https://releases.lace.cloud/lace-cli-linux-amd64-${VERSION}" -O lace
+          chmod +x lace && sudo mv lace /usr/local/bin/lace
+      - name: Publish the scanner manifests this push changed
+        run: |
+          for manifest in $(git diff --name-only HEAD~1 HEAD -- 'scanners/*/manifest.yaml'); do
+            lace registry register --axis scanner --manifest "$manifest"
+          done
