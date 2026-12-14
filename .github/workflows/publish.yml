@@ -2,6 +2,14 @@ name: publish
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      author:
+        required: true
+      name:
+        required: true
+      version:
+        required: true
 permissions:
   contents: read
   id-token: write
@@ -16,12 +24,19 @@ jobs:
         with:
           fetch-depth: 2
       - name: Install Lace CLI
+        if: github.event_name == 'push'
         run: |
           VERSION=$(curl -s https://releases.lace.cloud/latest.txt)
           wget -q "https://releases.lace.cloud/lace-cli-linux-amd64-${VERSION}" -O lace
           chmod +x lace && sudo mv lace /usr/local/bin/lace
       - name: Publish the scanner manifests this push changed
+        if: github.event_name == 'push'
         run: |
           for manifest in $(git diff --name-only HEAD~1 HEAD -- 'scanners/*/manifest.yaml'); do
             lace registry register --axis scanner --manifest "$manifest"
           done
+      - name: Deprecate one published scanner version
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          OIDC_TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=lace.cloud" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          curl -sS --fail-with-body -X PATCH             -H "X-OIDC-Token: $OIDC_TOKEN" -H "Content-Type: application/json"             -d '{"status":"deprecated"}'             "$LACE_AUTH_URL/api/v1/registry/scanner/${{ inputs.author }}/${{ inputs.name }}/${{ inputs.version }}"
